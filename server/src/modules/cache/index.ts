@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { ensureDir, sanitizePath, getDirSize } from '../../utils';
+import { ensureDir, sanitizePath, sanitizeFilename, getDirSize, isPathWithinBase } from '../../utils';
 import { config } from '../../config';
 import { getMetadataIndex } from '../metadata';
 import type { RegistryType } from '../../types';
@@ -32,14 +32,22 @@ export class CacheStorage {
     const safeName = sanitizePath(packageName);
     const dir = path.join(this.npmCacheDir, safeName, sanitizePath(version));
     ensureDir(dir);
-    return path.join(dir, sanitizePath(filename));
+    const filePath = path.join(dir, sanitizeFilename(filename));
+    if (!isPathWithinBase(filePath, this.npmCacheDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
+    return filePath;
   }
 
   getPypiCachePath(packageName: string, version: string, filename: string): string {
     const safeName = sanitizePath(packageName);
     const dir = path.join(this.pypiCacheDir, safeName, sanitizePath(version));
     ensureDir(dir);
-    return path.join(dir, sanitizePath(filename));
+    const filePath = path.join(dir, sanitizeFilename(filename));
+    if (!isPathWithinBase(filePath, this.pypiCacheDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
+    return filePath;
   }
 
   getNpmPrivatePath(scope: string, packageName: string, version: string, filename: string): string {
@@ -47,37 +55,60 @@ export class CacheStorage {
     const safeName = sanitizePath(packageName);
     const dir = path.join(this.npmPrivateDir, safeScope, safeName, sanitizePath(version));
     ensureDir(dir);
-    return path.join(dir, sanitizePath(filename));
+    const filePath = path.join(dir, sanitizeFilename(filename));
+    if (!isPathWithinBase(filePath, this.npmPrivateDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
+    return filePath;
   }
 
   getTempFilePath(filename: string): string {
-    return path.join(this.tempDir, `${Date.now()}-${sanitizePath(filename)}`);
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const filePath = path.join(this.tempDir, `${unique}-${sanitizeFilename(filename)}`);
+    if (!isPathWithinBase(filePath, this.tempDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
+    return filePath;
   }
 
   fileExists(filePath: string): boolean {
+    if (!isPathWithinBase(filePath, this.storageDir)) return false;
     return fs.existsSync(filePath);
   }
 
   getFileSize(filePath: string): number {
+    if (!isPathWithinBase(filePath, this.storageDir)) return 0;
     if (!fs.existsSync(filePath)) return 0;
     return fs.statSync(filePath).size;
   }
 
   readStream(filePath: string): fs.ReadStream {
+    if (!isPathWithinBase(filePath, this.storageDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
     return fs.createReadStream(filePath);
   }
 
   writeFile(filePath: string, data: Buffer | string): void {
+    if (!isPathWithinBase(filePath, this.storageDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
     ensureDir(path.dirname(filePath));
     fs.writeFileSync(filePath, data);
   }
 
   writeStream(filePath: string): fs.WriteStream {
+    if (!isPathWithinBase(filePath, this.storageDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
     ensureDir(path.dirname(filePath));
     return fs.createWriteStream(filePath);
   }
 
   deleteFile(filePath: string): boolean {
+    if (!isPathWithinBase(filePath, this.storageDir)) {
+      throw new Error('Invalid path: path traversal detected');
+    }
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
       this.cleanEmptyDirs(path.dirname(filePath));

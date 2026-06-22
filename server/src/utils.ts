@@ -51,5 +51,56 @@ export function parseNpmPackageName(name: string): { scope?: string; name: strin
 }
 
 export function sanitizePath(input: string): string {
-  return input.replace(/[^a-zA-Z0-9@._\-/]/g, '_').replace(/\.\./g, '_');
+  if (!input || typeof input !== 'string') return '_';
+  let result = input;
+  result = result.replace(/\\/g, '/');
+  result = result.replace(/^[a-zA-Z]:/, '_');
+  result = result.replace(/^\/+/, '');
+  result = result.replace(/\.\./g, '_');
+  let prev;
+  do {
+    prev = result;
+    result = result.replace(/(^|\/)\.(\/|$)/g, '$1$2');
+  } while (result !== prev);
+  result = result.replace(/[^a-zA-Z0-9@._\-/]/g, '_');
+  result = result.replace(/\/+/g, '/');
+  result = result.replace(/^\/+/, '');
+  result = result.replace(/\/+$/, '');
+  if (result.length === 0) return '_';
+  return result;
+}
+
+export function sanitizeFilename(input: string): string {
+  if (!input || typeof input !== 'string') return '_';
+  let result = input;
+  result = result.replace(/\\/g, '/');
+  result = result.replace(/^[a-zA-Z]:/, '_');
+  result = result.replace(/\.\./g, '_');
+  result = result.replace(/[\/:*?"<>|]/g, '_');
+  result = result.replace(/[^a-zA-Z0-9@._\-]/g, '_');
+  result = result.replace(/^[.\/]+/, '');
+  result = result.replace(/[\/]+$/, '');
+  if (result.length === 0) return '_';
+  if (result.length > 255) {
+    const firstDotIdx = result.indexOf('.');
+    let ext = '';
+    let nameWithoutExt = result;
+    if (firstDotIdx > 0) {
+      ext = result.substring(firstDotIdx);
+      nameWithoutExt = result.substring(0, firstDotIdx);
+    }
+    const maxNameLen = 255 - ext.length;
+    if (maxNameLen > 0 && nameWithoutExt.length > maxNameLen) {
+      result = nameWithoutExt.substring(0, maxNameLen) + ext;
+    } else if (maxNameLen <= 0) {
+      result = result.substring(0, 255);
+    }
+  }
+  return result;
+}
+
+export function isPathWithinBase(fullPath: string, basePath: string): boolean {
+  const normalizedFull = path.resolve(fullPath);
+  const normalizedBase = path.resolve(basePath);
+  return normalizedFull.startsWith(normalizedBase + path.sep) || normalizedFull === normalizedBase;
 }
